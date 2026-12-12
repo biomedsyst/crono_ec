@@ -28,6 +28,11 @@ input,select{font:inherit;color:inherit;padding:8px 10px;border:1px solid #cbd5e
 input:focus,select:focus{outline:2px solid #93c5fd;border-color:var(--azul)}
 button.btn{font:inherit;border:1px solid var(--azul);background:var(--azul);color:#fff;padding:8px 16px;border-radius:6px;cursor:pointer}
 button.btn:hover{filter:brightness(.95)}
+.av{border:1px solid var(--bd);border-radius:8px;padding:10px 12px;margin-bottom:8px;display:flex;gap:10px;align-items:center;background:#fff}
+.av .tx{flex:1;min-width:0;word-break:break-word}.av .tx small{display:block;color:var(--mut);margin-top:2px}
+.av .tp{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;color:var(--azul);margin-bottom:2px}
+.av button{flex:none;font:inherit;border:1px solid var(--azul);background:var(--azul);color:#fff;padding:7px 16px;border-radius:6px;cursor:pointer}
+
 button.btn.sec{background:#fff;color:var(--azul)}
 button.btn.ok{background:var(--verde);border-color:var(--verde)}
 button.btn.sm{padding:5px 12px;font-size:13px}
@@ -141,7 +146,7 @@ button.btn:disabled{opacity:.5;cursor:default}
 </script>
 <script>
 'use strict';
-const VERSAO_CONSULTA = '2026-12-12.2';
+const VERSAO_CONSULTA = '2026-12-12.3';
 let D = null;            // dados da sessão
 let TOKEN = '';
 let FIM = 0;             // performance.now() em que a sessão termina
@@ -203,6 +208,7 @@ function tique() {
   el.className = 'tempo' + (r < 300000 ? ' fim' : '');
 }
 function sair(mensagem, expirada) {
+  OCULTOS = {};
   const t = TOKEN; clearInterval(TIMER); TOKEN = ''; D = null; limpar(); closeModal();
   if (t && !expirada) run('consultaSair', t).catch(function () { /* ignora */ });
   telaLogin(mensagem || '', !!mensagem);
@@ -260,7 +266,7 @@ function confirmar(r) {
 /* ---------- lista ---------- */
 function carregar(restanteMs) {
   return run('consultaEventos', TOKEN).then(function (d) {
-    D = d; iniciarRelogio(restanteMs !== undefined ? restanteMs : d.restanteMs); FILTRO = 'abertos'; BUSCA = ''; SETOR = ''; telaLista();
+    D = d; iniciarRelogio(restanteMs !== undefined ? restanteMs : d.restanteMs); FILTRO = 'abertos'; BUSCA = ''; SETOR = ''; telaLista(); checarAvisos();
   }).catch(function (e) {
     if (expirou(e)) sair('Sessão expirada. Informe seu e-mail novamente.', true); else { toast(msgErro(e), true); }
   });
@@ -343,7 +349,7 @@ function detalhe(id) {
   run('consultaHistorico', TOKEN, id).then(function (rows) {
     if (!$('hist')) return;
     $('hist').innerHTML = rows.length ? rows.map(function (r) {
-      const rot = { confirmar: 'Confirmado', enviarFila: 'Enviado à fila de confirmação', iniciar: 'Iniciado', concluir: 'Concluído', cancelar: 'Cancelado', reabrir: 'Reaberto' }[r.Acao] || r.Acao;
+      const rot = { 'Aviso lido': 'Aviso lido', confirmar: 'Confirmado', enviarFila: 'Enviado à fila de confirmação', iniciar: 'Iniciado', concluir: 'Concluído', cancelar: 'Cancelado', reabrir: 'Reaberto' }[r.Acao] || r.Acao;
       const det = /^Criado/.test(r.Acao) ? (/recorr/.test(r.Acao) ? r.Detalhe : '') : r.Detalhe;
       return '<div><b>' + esc(rot) + '</b>' + (det ? ' – ' + esc(det) : '') + '<br><span>' + esc(r.Timestamp) + (r.Quem ? ' · ' + esc(r.Quem) : '') + '</span></div>';
     }).join('') : '<div><span>Sem registros.</span></div>';
@@ -359,6 +365,56 @@ function ciencia(id, btn, doModal) {
     if (expirou(e)) sair('Sessão expirada. Informe seu e-mail novamente.', true); else { btn.disabled = false; toast(msgErro(e), true); }
   });
 }
+
+
+/* ---------- avisos (novidades) com "OK" de lido ---------- */
+let OCULTOS = {};
+function avisoAberto() { return !!$('ov_av'); }
+function checarAvisos() {
+  if (!TOKEN || !D) return;
+  if ($('modal-root').innerHTML && !avisoAberto()) return;      // há outro popup aberto: tenta de novo no próximo ciclo
+  run('consultaAvisos', TOKEN).then(function (lista) {
+    if (!TOKEN) return;
+    const pend = lista.filter(function (a) { return !OCULTOS[a.ID]; });
+    if (!pend.length) { if (avisoAberto()) closeModal(); return; }
+    if ($('modal-root').innerHTML && !avisoAberto()) return;
+    mostrarAvisos(pend);
+  }).catch(function (e) { if (expirou(e)) sair('Sessão expirada. Informe seu e-mail novamente.', true); });
+}
+function mostrarAvisos(pend) {
+  $('modal-root').innerHTML = '<div class="ov" id="ov_av"><div class="modal larg"><h2>Novidades (<span id="av_n">' + pend.length + '</span>)</h2>' +
+    '<div id="av_lista">' + pend.map(function (a) {
+      return '<div class="av" data-av="' + esc(a.ID) + '"><div class="tx"><span class="tp">' + esc(a.Tipo) + '</span><br>' + esc(a.Texto) +
+        '<small>' + esc(a.Setor) + ' · ' + esc(String(a.CriadoEm).slice(0, 16)) + '</small></div><button type="button">OK</button></div>';
+    }).join('') + '</div>' +
+    '<div class="acoes">' + (pend.length > 1 ? '<button class="btn" id="av_todos" type="button">OK em todos</button>' : '') +
+    '<button class="btn sec" id="av_depois" type="button">Ver depois</button></div></div></div>';
+  const ler = function (ids, elementos) {
+    run('consultaAvisoLido', TOKEN, ids).then(function () {
+      elementos.forEach(function (el) { el.remove(); });
+      const resta = document.querySelectorAll('#av_lista .av').length;
+      if ($('av_n')) $('av_n').textContent = resta;
+      if (!resta) { closeModal(); toast('Avisos confirmados.'); atualizarEventos(); }
+    }).catch(function (e) { if (expirou(e)) sair('Sessão expirada. Informe seu e-mail novamente.', true); else toast(msgErro(e), true); });
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('#av_lista .av'), function (el) {
+    el.querySelector('button').onclick = function () { this.disabled = true; ler([el.getAttribute('data-av')], [el]); };
+  });
+  if ($('av_todos')) $('av_todos').onclick = function () {
+    const els = Array.prototype.slice.call(document.querySelectorAll('#av_lista .av'));
+    this.disabled = true; ler(els.map(function (el) { return el.getAttribute('data-av'); }), els);
+  };
+  $('av_depois').onclick = function () {      // some só nesta sessão; volta no próximo acesso se ninguém apertar OK
+    Array.prototype.forEach.call(document.querySelectorAll('#av_lista .av'), function (el) { OCULTOS[el.getAttribute('data-av')] = true; });
+    closeModal();
+  };
+}
+function atualizarEventos() {
+  if (!TOKEN) return;
+  run('consultaEventos', TOKEN).then(function (d) { D.eventos = d.eventos; D.hoje = d.hoje; if ($('lista')) desenhar(); }).catch(function (e) { if (expirou(e)) sair('Sessão expirada. Informe seu e-mail novamente.', true); });
+}
+setInterval(checarAvisos, 120000);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) checarAvisos(); });
 
 /* ---------- início: tenta retomar a sessão da aba ---------- */
 (function () {
