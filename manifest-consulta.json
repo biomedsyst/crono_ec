@@ -1,0 +1,25 @@
+{
+  "id": "consulta",
+  "name": "Consulta de cronograma",
+  "short_name": "Consulta EC",
+  "start_url": "index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#047857",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "icon-consulta-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-consulta-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
