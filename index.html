@@ -146,7 +146,7 @@ button.btn:disabled{opacity:.5;cursor:default}
 </script>
 <script>
 'use strict';
-const VERSAO_CONSULTA = '2026-12-15.1';
+const VERSAO_CONSULTA = '2026-12-15.2';
 let D = null;            // dados da sessão
 let TOKEN = '';
 let FIM = 0;             // performance.now() em que a sessão termina
@@ -193,8 +193,24 @@ function meta(geo) {
 }
 
 /* ---------- sessão ---------- */
-function guardar() { try { sessionStorage.setItem('cons_tk', JSON.stringify({ t: TOKEN, fim: Date.now() + (FIM - performance.now()) })); } catch (e) { /* ignora */ } }
-function limpar() { try { sessionStorage.removeItem('cons_tk'); } catch (e) { /* ignora */ } }
+// A sessão (token + prazo) fica guardada na aba e também no aparelho, para recarregar a página, fechar/reabrir o app
+// ou o navegador descartar a aba não pedir nova confirmação enquanto o cronômetro não zerar. "Sair" apaga as duas.
+function guardar() {
+  const v = JSON.stringify({ t: TOKEN, fim: Date.now() + (FIM - performance.now()) });
+  try { sessionStorage.setItem('cons_tk', v); } catch (e) { /* ignora */ }
+  try { localStorage.setItem('cons_tk', v); } catch (e) { /* ignora */ }
+}
+function limpar() {
+  try { sessionStorage.removeItem('cons_tk'); } catch (e) { /* ignora */ }
+  try { localStorage.removeItem('cons_tk'); } catch (e) { /* ignora */ }
+}
+function lerSessao() {
+  let melhor = null;
+  ['sessionStorage', 'localStorage'].forEach(function (k) {
+    try { const v = JSON.parse(window[k].getItem('cons_tk') || 'null'); if (v && v.t && v.fim > Date.now() && (!melhor || v.fim > melhor.fim)) melhor = v; } catch (e) { /* ignora */ }
+  });
+  return melhor;
+}
 function iniciarRelogio(restanteMs) {
   FIM = performance.now() + restanteMs; guardar();
   clearInterval(TIMER); TIMER = setInterval(tique, 1000); tique();
@@ -418,10 +434,19 @@ document.addEventListener('visibilitychange', function () { if (!document.hidden
 
 /* ---------- início: tenta retomar a sessão da aba ---------- */
 (function () {
-  let sv = null;
-  try { sv = JSON.parse(sessionStorage.getItem('cons_tk') || 'null'); } catch (e) { sv = null; }
-  if (sv && sv.t && sv.fim > Date.now()) { TOKEN = sv.t; telaLogin('Retomando sessão…', true); carregar(sv.fim - Date.now()).then(function () { if (!D && $('msg') && $('msg').textContent === 'Retomando sessão…') telaLogin('', false); }); }
-  else telaLogin('', false);
+  const sv = lerSessao();
+  if (!sv) { telaLogin('', false); return; }
+  TOKEN = sv.t; telaLogin('Retomando sessão…', true);
+  const tentar = function (n) {
+    return run('consultaEventos', TOKEN).then(function (d) {
+      D = d; iniciarRelogio(sv.fim - Date.now()); FILTRO = 'abertos'; BUSCA = ''; SETOR = ''; telaLista(); checarAvisos();
+    }).catch(function (e) {
+      if (expirou(e)) { TOKEN = ''; limpar(); telaLogin('Sessão expirada. Informe seu e-mail novamente.', true); return; }
+      if (n < 2) return new Promise(function (r) { setTimeout(r, 1200); }).then(function () { return tentar(n + 1); });   // falha de rede: tenta de novo antes de desistir
+      TOKEN = ''; telaLogin('Sem conexão com o servidor. Tente novamente.', false);   // a sessão guardada continua valendo para a próxima tentativa
+    });
+  };
+  tentar(0);
 })();
 </script>
 </body>
