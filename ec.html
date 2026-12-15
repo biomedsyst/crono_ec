@@ -631,7 +631,7 @@ function abrirForm(id) {
   renderChips();
 }
 
-const VERSAO_UI = '2026-12-12.3';
+const VERSAO_UI = '2026-12-15.1';
 let FORM_TIPOS = [];
 function renderChips() {
   $('x_chips').innerHTML = FORM_TIPOS.length ? FORM_TIPOS.map(function (id, i) {
@@ -739,9 +739,10 @@ const CAD = {
   Coordenadores: { rotulo: 'Coordenadores (link)', lista: function () {
     return (S.coordenadores || []).map(function (p) {
       const ids = String(p.SetorIDs || '').split(/[;,]/).map(function (x) { return x.trim(); });
-      return Object.assign({}, p, { SetoresNomes: ids.map(function (i) { const s = S.setores.filter(function (x) { return x.ID === i; })[0]; return s ? s.Nome : i; }).join('; ') });
+      const tids = String(p.TipoIDs || '').split(/[;,]/).map(function (x) { return x.trim(); }).filter(function (x) { return x; });
+      return Object.assign({}, p, { TiposNomes: tids.length ? tids.map(function (i) { const t = S.tipos.filter(function (x) { return x.ID === i; })[0]; return t ? t.Descricao : i; }).join('; ') : 'Todos', SetoresNomes: ids.map(function (i) { const s = S.setores.filter(function (x) { return x.ID === i; })[0]; return s ? s.Nome : i; }).join('; ') });
     });
-  }, cols: [['Nome', 'Nome'], ['Email', 'E-mail'], ['SetoresNomes', 'Setores'], ['Ativo', 'Ativo']] },
+  }, cols: [['Nome', 'Nome'], ['Email', 'E-mail'], ['SetoresNomes', 'Setores'], ['TiposNomes', 'Equipamentos'], ['Ativo', 'Ativo']] },
   Acessos: { rotulo: 'Acessos', especial: true }
 };
 
@@ -796,17 +797,42 @@ function abrirCoord(i) {
   const r = i === undefined ? { Ativo: 'SIM', SetorIDs: '' } : renderCadastros._rows[i];
   const sel = String(r.SetorIDs || '').split(/[;,]/).map(function (x) { return x.trim(); }).filter(function (x) { return x; });
   const setores = S.setores.filter(function (s) { return s.Ativo !== 'NAO' || sel.indexOf(s.ID) >= 0; });
+  FORM_KTIPOS = String(r.TipoIDs || '').split(/[;,]/).map(function (x) { return x.trim(); }).filter(function (x) { return x; });
   openModal('<h2>Coordenador – ' + (i === undefined ? 'novo' : 'editar') + '</h2><div class="grid">' +
     '<label class="full"><span>Nome <span class="req">*</span></span><input id="k_nome" value="' + esc(r.Nome || '') + '"></label>' +
     '<label class="full"><span>E-mail corporativo <span class="req">*</span></span><input id="k_email" type="email" value="' + esc(r.Email || '') + '"' + (i === undefined ? '' : ' readonly') + '></label>' +
     '<div class="campo full"><span>Setores habilitados <span class="req">*</span></span><div class="checks">' +
     (setores.length ? setores.map(function (s) { return '<label class="chk"><input type="checkbox" class="k_set" value="' + esc(s.ID) + '"' + (sel.indexOf(s.ID) >= 0 ? ' checked' : '') + '> ' + esc(s.Nome) + '</label>'; }).join('') : '<span class="mut">Cadastre setores primeiro.</span>') + '</div></div>' +
+    '<div class="campo full"><span>Equipamentos liberados – deixe vazio para liberar <b>todos</b> os equipamentos dos setores acima</span>' +
+    '<div class="eqbox"><div class="eqrow"><input id="k_tipin" list="dl_ktipos" autocomplete="off" placeholder="Tipo de equipamento…"><button class="btn sec" type="button" onclick="addKTipo()">+ Adicionar</button></div>' +
+    '<datalist id="dl_ktipos">' + S.tipos.filter(function (t) { return t.Ativo !== 'NAO'; }).map(function (t) { return '<option value="' + esc(t.Descricao) + '">'; }).join('') + '</datalist>' +
+    '<div class="chips" id="k_chips"></div></div>' +
+    '<div class="mut" style="font-size:12px;margin-top:4px">Com filtro, a pessoa só vê eventos que tenham algum desses equipamentos e, neles, só esses equipamentos.</div></div>' +
     '<label>Ativo<select id="k_ativo">' + opts(['SIM', 'NAO'], r.Ativo || 'SIM') + '</select></label></div>' +
     '<div class="acoes"><button class="btn" onclick="salvarCoord()">Salvar</button><button class="btn sec" onclick="closeModal()">Cancelar</button></div>');
+  renderKTipos();
 }
+let FORM_KTIPOS = [];
+function renderKTipos() {
+  if (!$('k_chips')) return;
+  $('k_chips').innerHTML = FORM_KTIPOS.length ? FORM_KTIPOS.map(function (id, i) {
+    const t = S.tipos.filter(function (x) { return x.ID === id; })[0];
+    return '<span class="chip">' + esc(t ? t.Descricao : id) + '<b onclick="rmKTipo(' + i + ')" title="Remover">×</b></span>';
+  }).join('') : '<span class="mut" style="font-size:12px">Todos os equipamentos dos setores.</span>';
+}
+function addKTipo() {
+  const inp = $('k_tipin'); const nome = inp.value.trim().toLowerCase();
+  if (!nome) return true;
+  const a = S.tipos.filter(function (x) { return x.Ativo !== 'NAO' && String(x.Descricao).trim().toLowerCase() === nome; })[0];
+  if (!a) { toast('Escolha um tipo da lista.', true); return false; }
+  if (FORM_KTIPOS.indexOf(a.ID) < 0) FORM_KTIPOS.push(a.ID);
+  inp.value = ''; renderKTipos(); return true;
+}
+function rmKTipo(i) { FORM_KTIPOS.splice(i, 1); renderKTipos(); }
 function salvarCoord() {
+  if (!addKTipo()) return;
   const ids = Array.prototype.slice.call(document.querySelectorAll('.k_set')).filter(function (x) { return x.checked; }).map(function (x) { return x.value; });
-  run('salvarCoordenador', { Nome: $('k_nome').value, Email: $('k_email').value, SetorIDs: ids, Ativo: $('k_ativo').value })
+  run('salvarCoordenador', { Nome: $('k_nome').value, Email: $('k_email').value, SetorIDs: ids, TipoIDs: FORM_KTIPOS.slice(), Ativo: $('k_ativo').value })
     .then(function () { closeModal(); toast('Salvo.'); return carregar(true); }).catch(falha);
 }
 function renderAcessos() {
